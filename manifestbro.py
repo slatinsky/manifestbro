@@ -13,7 +13,7 @@
 ##
 ## made by Slada
 
-import argparse, base64, concurrent.futures, dataclasses, http.client, http.server, json, os, re, shutil, socket, ssl, struct, subprocess, sys, threading, time, urllib.parse, urllib.request
+import argparse, base64, concurrent.futures, dataclasses, http.client, http.server, json, os, re, shutil, socket, ssl, struct, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
 local_port = 50000             # port which the TV will use to connect back (change using --port 50000 param)
@@ -87,6 +87,20 @@ class Tee:  ## writes to the console and to the run's launcher.log at the same t
 sys.stdout, sys.stderr = Tee(sys.stdout), Tee(sys.stderr)
 print(f"keeping the logs of this run in {os.path.relpath(run_logs_dir, script_dir)}")
 
+
+## a hacky way to let windows update its trusted root certificate store.
+## if we get certificate error on windows, we will call curl.exe which will as a side effect update the store, then we will redownload the real file with those updated certificates
+## fixes https://github.com/slatinsky/manifestbro/issues/5
+def open_url(url):
+    try:
+        return urllib.request.urlopen(url, timeout=30)
+    except urllib.error.URLError as error:
+        if sys.platform != "win32" or not isinstance(error.reason, ssl.SSLCertVerificationError):
+            raise
+    subprocess.run(["curl.exe", "--head", "--location", "--silent", "--max-time", "30", url], stdout=subprocess.DEVNULL)
+    ## new SSL context: an SSL context only knows the certificates that were there when it was created
+    return urllib.request.urlopen(url, timeout=30, context=ssl.create_default_context())
+
 for rel_path, url in downloads.items():
     full_path = os.path.join(script_dir, *rel_path.split("/"))
     if os.path.isfile(full_path):
@@ -95,7 +109,7 @@ for rel_path, url in downloads.items():
     os.makedirs(os.path.dirname(full_path), exist_ok=True)
     tmp_path = full_path + ".part"
     try:
-        with urllib.request.urlopen(url, timeout=30) as response:
+        with open_url(url) as response:
             data = response.read()
         with open(tmp_path, "wb") as f:
             f.write(data)
