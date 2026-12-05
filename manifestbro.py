@@ -237,6 +237,11 @@ def devmode_login(tv, passphrase=None):
 
 ## the ssh command line to run a shell command as prisoner on the TV
 def ssh_command(tv, command):
+    import ipaddress
+    try:
+        ipaddress.ip_address(tv.ip)  ## reject anything that isn't a plain IP literal, so it can't smuggle extra ssh options/args
+    except ValueError:
+        sys.exit(f"'{tv.ip}' is not a valid TV IP address")
     return [
         "ssh", "-i", tv.devmode_key_path, "-p", "9922", "-o", "StrictHostKeyChecking=no",
         "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",   ## /dev/null works on windows too, weird right?
