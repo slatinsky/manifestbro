@@ -5,7 +5,7 @@ the bros save the day again
 
 ## prerequisites for manifestbro
 
-- webos 5.3.0 to webos 11.2.0. Doesn't work with webos 7.6.0-1902 (firmware 04.60.92). For that firmware use flipperbro.
+- webos 5.3.0 to webos 11.2.0. For webos 7.6.0-1902 (firmware 04.60.92) use flipperbro.
 - devmode NOT required
 - windows, linux, mac or android computer
 - TV connected to the same local network as your computer
@@ -19,6 +19,10 @@ the bros save the day again
 - TV connected to the same local network as your computer
 - ssh command available on the system (should be already included on windows 10/11, mac, linux. If on android (termux) run `pkg install -y openssh` ).
 - the script automatically selects the correct method
+
+## known patched firmware
+
+33.31.90, 33.18.15. I suggest not updating to those.
 
 
 ## usage (windows)
