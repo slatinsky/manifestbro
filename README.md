@@ -22,14 +22,14 @@ the bros save the day again
 
 ## known patched firmware
 
-33.31.90, 33.18.15. I suggest not updating to those.
+33.31.90, 33.18.15. I suggest not updating to those. 04.56.80 is also very likely patched.
 
 
 ## usage (windows)
 
 find the green `code` button here on github -> press `download zip` + unzip the archive.
 
-then run `manifestbro-windows.bat` and then accept a pairing prompt on your TV. That's all.
+then run `manifestbro-windows.bat` and then accept a pairing prompt on your TV.
 
 If you have python 3.8+ installed on the system, it will use your system python, else it will download portable python from the official python.org site. It will also open the incoming 50000/TCP firewall rule for you while the script runs and will clean it up afterwards (that is why the bat script will ask you for admin access).
 
@@ -45,7 +45,7 @@ cd manifestbro
 python3 manifestbro.py
 ```
 
-then accept a pairing prompt on your TV. That's all.
+then accept a pairing prompt on your TV.
 
 ## usage (linux, mac)
 
@@ -57,11 +57,11 @@ cd manifestbro
 python3 manifestbro.py
 ```
 
-then accept a pairing prompt on your TV. That's all.
+then accept a pairing prompt on your TV. Don't forget to allow incoming 50000/TCP if you use firewall.
 
 ## logs
 
-the script will put logs into `logs/` folder
+the script will put logs into `logs/` folder, useful for bug reports.
 
 
 ## how it works

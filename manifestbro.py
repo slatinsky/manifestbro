@@ -6,7 +6,7 @@
 ##
 ## Needs Python 3.8+
 ##
-## Usage: python3 manifestbro.py [--local-ip 192.168.77.167] [--local-port 50000] [--tv-ip 192.168.77.113] [--passphrase A1B2C3]
+## Usage: python3 manifestbro.py [--local-ip 192.168.77.167] [--local-port 50000] [--tv-ip 192.168.77.113] [--passphrase A1B2C3] [--method manigestbro] [--app com.webos.app.voiceweb] [--param URL]
 ##
 ## Help:
 ## python3 manifestbro.py --help
@@ -24,6 +24,10 @@ parser.add_argument("--local-ip", help="IP of this computer which the TV will us
 parser.add_argument("--local-port", type=int, default=local_port, help=f"port which the TV will use to connect back (default: {local_port})")
 parser.add_argument("--tv-ip", help="IP of your TV (default: finds TVs via SSDP and lets you pick one)")
 parser.add_argument("--passphrase", help="passphrase from the Developer Mode app on the TV, to connect via devmode (default: asks for it if needed)")
+parser.add_argument("--method", choices=("auto", "manifestbro", "flipperbro"), default="auto",
+                    help="rooting method: manifestbro or flipperbro")
+parser.add_argument("--app", metavar="APP",help="(advanced users) app to display our html")
+parser.add_argument("--param", metavar="PARAM",help="(advanced users) launch param to launch our app")
 args = parser.parse_args()
 if not 0 < args.local_port < 65536:
     parser.error(f"--local-port must be between 1 and 65535, not {args.local_port}")
@@ -575,6 +579,18 @@ def ssap_firmware_version(ws):
             print(orange(f"could not read the firmware version: {msg.get('error') or json.dumps(payload)}"))
         return version
 
+def ssap_region(ws):
+    names = ["tv.model.hwSettingGroup", "system.country", "system.smartServiceCountry"]
+    ws.send({"id": "region", "type": "request", "uri": "ssap://config/getConfigs", "payload": {"configNames": names}})
+    while True:
+        msg = ws.receive(timeout=15)
+        if msg.get("id") != "region":
+            continue
+        configs = (msg.get("payload") or {}).get("configs") or {}
+        if len(configs) < len(names):
+            print(orange(f"could not read all of the region info: {msg.get('error') or json.dumps(msg.get('payload'))}"))
+        return tuple(configs.get(name) for name in names)
+
 def ssap_launch(ws, app_id, params):
     ws.send({"id": "launch", "type": "request", "uri": "ssap://system.launcher/launch",
              "payload": {"id": app_id, "params": params}})
@@ -609,6 +625,9 @@ class TV:
     name: str = "unknown TV"
     webos: str = None         ## webOS version, like "11.2.0"
     firmware: str = None      ## firmware version, like "43.22.38"
+    region: str = None        ## hardware region the TV was made for, like "US"
+    country: str = None       ## country set by the user, like "USA"
+    service_country: str = None  ## LG Services Country set by the user, like "USA"
     ssh: bool = False         ## is port 22 open
     telnet: bool = False      ## is port 23 open
     devmode: bool = False     ## is port 9922 open
@@ -782,7 +801,7 @@ else:
         sys.exit(f"could not find my IP for talking to the TV {tv.ip}: {error}\n"
                  "pass it with --local-ip and run again")
     print(f"my IP to connect to {tv.ip} is {my_ip}")
-page_url = f"http://{my_ip}:{local_port}/manifestbro.html"
+
 
 
 
@@ -810,8 +829,22 @@ def wait_for_page(seconds):
     with flipperbro_state["lock"]:
         return flipperbro_state["page_loaded"]
 
-def flipperbro(ws):
-    app = "com.webos.app.adoverlayex"  ## adoverlayex is a nice app (we <3 adoverlayex; we hate ads) that has perms to call jsserver, it will host our race html page
+def flipperbro(ws, tv, my_ip):
+    if not tv.devmode:
+        sys.exit(red("turn on 'Dev Mode status' in the devmode app on the TV, then run this again"))
+    ## flipperbro requires symlin setup via devmode
+    ## ask for passphrase and connect
+    if not (is_ssh_available() and devmode_login(tv, args.passphrase)):  ## --passphrase from the command line (if set)
+        sys.exit(red("the race needs devmode ssh, which did not work (see the messages above)"))
+    ## the TV info it prints helps us A LOT when someone tells us "your app doesn't work"
+    info_request = json.dumps({"keys": ["modelName", "otaId", "firmwareVersion", "sdkVersion"]})
+    tv_info = json.loads(run_on_tv(tv, f"/usr/bin/luna-send-pub -n 1 luna://com.webos.service.tv.systemproperty/getSystemInfo '{info_request}'") or "{}")
+    print(f"the TV {tv.ip} is {tv_info.get('modelName')} (otaId {tv_info.get('otaId')}, "
+        f"firmware {tv_info.get('firmwareVersion')}, sdkVersion {tv_info.get('sdkVersion')})")
+
+
+    app = args.app or "com.webos.app.adoverlayex"  ## adoverlayex is a nice app (we <3 adoverlayex; we hate ads) that has perms to call jsserver, it will host our race html page
+    launch_param = args.param or "interactiveUrl"
     base = f"/tmp/flipperbro-race-{int(time.time())}"  ## each attempt HAS TO BE a unique dir to bust cache in jsserver
     server = f"http://{my_ip}:{local_port}"
 
@@ -833,8 +866,8 @@ def flipperbro(ws):
         ## the race page gets it's status from /status enpoint hosted
         ## (everything else the page needs to know is already in its launch url or written inside the page)
         page = f"{server}/flipperbro.html?" + urllib.parse.urlencode({"base": base})
-        print(f"launching the race page in {app} -> {page}")
-        ssap_launch(ws, app, {"interactiveUrl": page})   
+        print(f"launching the race page in {app} -> {launch_param}:{page}")
+        ssap_launch(ws, app, {launch_param: page})   
         if not wait_for_page(10):
             ssap_close(ws, app)
             sys.exit(red(f"{app} did not open the race page"))
@@ -930,7 +963,23 @@ def flipperbro(ws):
 
 
 
+## ------------------------ start of manifestbro ------------------------
 
+def manifestbro(ws, tv, my_ip):
+    page_url_manifestbro = f"http://{my_ip}:{local_port}/manifestbro.html"
+    if version_number(tv.webos) < (11, 2):
+        app = args.app or "com.webos.app.voiceweb"
+        launch_param = args.param or "URL"
+    else:
+        app = args.app or "com.webos.app.tinybrowser"
+        launch_param = args.param or "contentTarget"
+        # app_name, app_id, params = "tinybrowser", "com.webos.app.tinybrowser", {"contentTarget": page_url}
+    ssap_close(ws, app)
+    print(f"launching {app} -> {launch_param}:{page_url_manifestbro}")
+    ssap_launch(ws, app, {launch_param: page_url_manifestbro})
+    print(f"opened {page_url_manifestbro} on the TV via {app}. CTRL+C to exit")
+
+## ------------------------ end of manifestbro ------------------------
 
 
 
@@ -957,11 +1006,6 @@ def talk_to_tv():
         tv.webos = ssap_hello(ws)
         print(f"the TV runs webOS {tv.webos}")
 
-        # if tv.webos is None:
-        #     sys.exit("could not detect the webOS version")
-        # if tv.webos == "7.6.0":
-        #     print(orange("you are on 7.6.0"))
-
         saved_key = open(tv.ssap_key_path).read().strip() if os.path.exists(tv.ssap_key_path) else None
         client_key = ssap_register(ws, saved_key)
         print("ssap registered")
@@ -970,38 +1014,34 @@ def talk_to_tv():
             print(f"saved the SSAP key as {os.path.basename(tv.ssap_key_path)} for next time")
 
         tv.firmware = ssap_firmware_version(ws)
+        
         if tv.firmware:
             print(f"the TV runs firmware {tv.firmware}")
         if tv.webos is None:
             sys.exit("could not detect the webOS version")
-        if tv.webos == "7.6.0" and tv.firmware and version_number(tv.firmware) >= (4, 60, 92):
-            ## firmware 04.60.92 patched the plain exploit, root those TVs with the race
-            print(f"firmware {tv.firmware} patched the manifestbro method, continuing with flipperbro method")
-            if not tv.devmode:
-                sys.exit(red("turn on 'Dev Mode status' in the devmode app on the TV, then run this again"))
-            ## the race runs all its commands over devmode ssh, so we log in now - this is
-            ## the only place that asks for the passphrase, a manifestbro rooting never does
-            if not (is_ssh_available() and devmode_login(tv, args.passphrase)):  ## --passphrase from the command line (if set)
-                sys.exit(red("the race needs devmode ssh, which did not work (see the messages above)"))
-            ## the TV info it prints helps us A LOT when someone tells us "your app doesn't work"
-            info_request = json.dumps({"keys": ["modelName", "otaId", "firmwareVersion", "sdkVersion"]})
-            tv_info = json.loads(run_on_tv(tv, f"/usr/bin/luna-send-pub -n 1 luna://com.webos.service.tv.systemproperty/getSystemInfo '{info_request}'") or "{}")
-            print(f"the TV {tv.ip} is {tv_info.get('modelName')} (otaId {tv_info.get('otaId')}, "
-                f"firmware {tv_info.get('firmwareVersion')}, sdkVersion {tv_info.get('sdkVersion')})")
-            flipperbro(ws)
-            sys.exit()
 
-        if version_number(tv.webos) < (11, 2):
-            app_name, app_id, params = "voiceweb", "com.webos.app.voiceweb", {"source": "manifestbro", "URL": page_url}
+        tv.region, tv.country, tv.service_country = ssap_region(ws)
+        print(f"the TV is made for region {tv.region}, country is set to {tv.country}, LG Services Country to {tv.service_country}")
+
+        ## NOW we have enough info
+        if args.method == "manifestbro":
+            print('you have used "--method manifestbro" - forcing the use of manifestbro method')
+            manifestbro(ws, tv, my_ip)
+        elif args.method == "flipperbro":
+            print('you have used "--method flipperbro" - forcing the use of flipperbro method')
+            flipperbro(ws, tv, my_ip)
         else:
-            app_name, app_id, params = "tinybrowser", "com.webos.app.tinybrowser", {"contentTarget": page_url}
+            if tv.webos == "7.6.0" and tv.firmware and version_number(tv.firmware) >= (4, 60, 92):
+                ## firmware 04.60.92 patched the basic methof, root those TVs with the race workaround
+                print(f"firmware {tv.firmware} patched the manifestbro method, continuing with flipperbro method")
 
-        ## launching a running app does not reload its page (voiceweb keeps
-        ## showing the old one, a rerun would look stuck), so close it first
-        ssap_close(ws, app_id)
-        print(f"launching {app_name} -> {page_url}")
-        ssap_launch(ws, app_id, params)
-        print(f"opened {page_url} on the TV via {app_name}. CTRL+C to exit")
+                flipperbro(ws, tv, my_ip)
+                sys.exit()
+            else:
+                print(f"continuing with manifestbro method")
+                manifestbro(ws, tv, my_ip)
+
+
 
 ## TL;DR com.webos.service.secondscreen.gateway can die on older webos. The fix is to just retry, it always works the second time
 ##
