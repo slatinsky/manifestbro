@@ -29,7 +29,7 @@ the bros save the day again
 
 find the green `code` button here on github -> press `download zip` + unzip the archive.
 
-then run `manifestbro-windows.bat` and then accept a pairing prompt on your TV.
+then run `launcher-windows.bat` and then accept a pairing prompt on your TV.
 
 If you have python 3.8+ installed on the system, it will use your system python, else it will download portable python from the official python.org site. It will also open the incoming 50000/TCP firewall rule for you while the script runs and will clean it up afterwards (that is why the bat script will ask you for admin access).
 
@@ -42,7 +42,7 @@ install termux from f-droid and not from google play store, then
 pkg install -y python git openssh   # openssh is needed only for flipperbro
 git clone https://github.com/slatinsky/manifestbro.git
 cd manifestbro
-python3 manifestbro.py
+python3 launcher.py
 ```
 
 then accept a pairing prompt on your TV.
@@ -54,7 +54,7 @@ install python3 and git using your system package manager, then
 ```bash
 git clone https://github.com/slatinsky/manifestbro.git
 cd manifestbro
-python3 manifestbro.py
+python3 launcher.py
 ```
 
 then accept a pairing prompt on your TV. Don't forget to allow incoming 50000/TCP if you use firewall.
@@ -70,7 +70,7 @@ the script automatically finds your TV on your local network via SSDP, connects 
 
 if any autodetection fails, you can override it with cli params like in this example:
 ```bash
-python3 manifestbro.py --local-ip 192.168.77.167 --local-port 50000 --tv-ip 192.168.77.113
+python3 launcher.py --local-ip 192.168.77.167 --local-port 50000 --tv-ip 192.168.77.113
 ```
 
 ## license

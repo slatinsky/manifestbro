@@ -3,7 +3,7 @@
 # installs the homebrew channel via autoroot.sh, and reports back to the
 # launcher over http: first that we are root, then our exit code when done.
 # The launcher fills SERVER in with its own address when it serves this file.
-SERVER='__MANIFESTBRO_SERVER__'
+SERVER='{{TEMPLATE_SERVER}}'
 {
   date
   id

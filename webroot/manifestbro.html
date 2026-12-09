@@ -371,7 +371,7 @@
 
 		// root is ours; now wait for the installer to finish (installing the
 		// homebrew channel can take a few minutes, with retries on failure)
-		setStatus('installing the homebrew channel - do not turn the TV off (timeout 5 minutes)', '#7dff9b');
+		setStatus('installing the homebrew channel - do not turn the TV off (timeout 5 minutes)');
 		log('waiting for the the homebrew channel installer to finish')
 		let rc = null;
 		for (let attempt = 0; attempt < 60 && rc === null; attempt++) {  // up to ~5 min

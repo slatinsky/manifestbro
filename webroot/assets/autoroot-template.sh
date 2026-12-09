@@ -1,22 +1,22 @@
 #!/bin/sh
 # shellcheck disable=SC3043
 # root_persistence.sh
-# Logging to /tmp/__BRAND__-root.log
+# Logging to /tmp/{{TEMPLATE_BRAND}}-root.log
 
 # shamelessly stolen (with permission) from wtfbro made by exkc
 # https://github.com/exkc/e.nya.je/blob/main/getroot/wtfbro/payload/wtfbro.sh
-# rebranded to __BRAND__ to not confuse people
+# rebranded to {{TEMPLATE_BRAND}} to not confuse people
 
-LOGFILE="/tmp/__BRAND__-root.log"
+LOGFILE="/tmp/{{TEMPLATE_BRAND}}-root.log"
 : > "$LOGFILE"
 APPID="com.webos.service.secondscreen.gateway"
-SCRIPT_NAME="__BRAND__"
+SCRIPT_NAME="{{TEMPLATE_BRAND}}"
 
 TELNETD_URL="${TELNETD_URL:-https://github.com/webosbrew/webos-homebrew-channel/raw/refs/heads/main/services/bin/telnetd}"
 TELNETD_TMP="/tmp/telnetd"
 IPK_URL="${IPK_URL:-https://github.com/webosbrew/webos-homebrew-channel/releases/download/v0.8.0/org.webosbrew.hbchannel_0.8.0_all.ipk}"
 IPK_TMP="/tmp/hbchannel.ipk"
-LUNA_FIFO="/tmp/__BRAND__-root.fifo"
+LUNA_FIFO="/tmp/{{TEMPLATE_BRAND}}-root.fifo"
 
 HBC_SERVICE="/media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/elevate-service"
 STARTUP_SRC="/media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/startup.sh"
@@ -308,7 +308,7 @@ show_final_alert() {
     else
             base_msg="${SCRIPT_NAME} Root setup failed."
         [ -n "$error_reason" ] && base_msg="${base_msg}<br>Error: ${error_reason}."
-	base_msg="${base_msg}<br>Check /tmp/__BRAND__-root.log for details."
+	base_msg="${base_msg}<br>Check /tmp/{{TEMPLATE_BRAND}}-root.log for details."
 	if [ "$telnetdrun" != "true" ]
 	then
 	start_telnet "failure"
@@ -375,7 +375,7 @@ fi
 
 # ---------- main ----------
 
-log "===== __BRAND__-root start ====="
+log "===== {{TEMPLATE_BRAND}}-root start ====="
 send_toast "Starting root setup."
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -419,5 +419,5 @@ if [ "$devmode_state" = "true" ]; then
 fi
 
 show_final_alert "success"
-log "===== __BRAND__-root finished successfully ====="
+log "===== {{TEMPLATE_BRAND}}-root finished successfully ====="
 exit 0

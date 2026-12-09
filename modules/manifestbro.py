@@ -1,0 +1,62 @@
+## the manifestbro method: launch our page in the TV's own browser app (voiceweb
+## or tinybrowser, whichever that webOS version has), the page does the rest.
+##
+## loaded by launcher.py when it picks this method (see launcher.py's Context)
+
+import sys
+
+from lib import ssap
+from lib.console import red
+from lib.tv import version_number
+
+
+def run(ctx):
+    ## the installer script (running on the TV) reports to /rooted, and our
+    ## page polls the same url to show the result on the TV screen
+    root_report = {"rooted": False, "uid": None, "rc": None}
+
+    def rooted(query):
+        if "tv" in query:  ## the installer pings with ?tv=1, the page polls without it
+            if "uid" in query:
+                ## set rooted before uid, so a page poll landing between these two
+                ## lines can never see the uid without the rooted answer with it
+                if query["uid"][0] == "0" and not root_report["rooted"]:
+                    root_report["rooted"] = True
+                    print("ROOTED: the installer is running as root", flush=True)
+                root_report["uid"] = query["uid"][0]
+            if "rc" in query:
+                root_report["rc"] = query["rc"][0]
+                if query["rc"][0] == "0":
+                    print("rooting complete - reboot the TV to keep root", flush=True)
+                else:
+                    print(red(f"rooting failed: the installer exited with code {query['rc'][0]} (the TV screen shows what went wrong)"), flush=True)
+        return root_report
+
+    ctx.server.add_json_route("/rooted", rooted)
+
+    ## the installer script the page downloads gets our address filled in, so it
+    ## can report back over http once it runs on the TV
+    ctx.server.add_template("/assets/manifestbro/install-hbchannel.sh",
+                            "assets/manifestbro/install-hbchannel-template.sh",
+                            {"{{TEMPLATE_SERVER}}": f"http://{ctx.my_ip}:{ctx.local_port}"})
+    ## the shared autoroot script, branded for this method (the folder in the url says the brand)
+    ctx.server.add_template("/assets/manifestbro/autoroot.sh", "assets/autoroot-template.sh",
+                            {"{{TEMPLATE_BRAND}}": "manifestbro"})
+
+    ## voiceweb shows our page on webOS < 11.2, tinybrowser on 11.2 and newer
+    page_url = f"http://{ctx.my_ip}:{ctx.local_port}/manifestbro.html"
+    if version_number(ctx.tv.webos) < (11, 2):
+        app = ctx.args.app or "com.webos.app.voiceweb"
+        launch_param = ctx.args.param or "URL"
+    else:
+        app = ctx.args.app or "com.webos.app.tinybrowser"
+        launch_param = ctx.args.param or "contentTarget"
+
+    ## relaunching a running app does not reload its page, so close it first
+    ssap.close(ctx.ws, app)
+    print(f"launching {app} -> {launch_param}:{page_url}")
+    ssap.launch(ctx.ws, app, {launch_param: page_url})
+    print(f"opened {page_url} on the TV via {app}. CTRL+C to exit")
+
+    ## the page calls /exit when the user is done, launcher.py waits for that
+    return True
