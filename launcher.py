@@ -8,7 +8,7 @@
 ##
 ## Needs Python 3.8+
 ##
-## Usage: python3 launcher.py [--local-ip 192.168.77.167] [--local-port 50000] [--tv-ip 192.168.77.113] [--passphrase A1B2C3] [--method auto] [--app com.webos.app.voiceweb] [--param URL]
+## Usage: python3 launcher.py [--local-ip 192.168.77.167] [--local-port 50000] [--tv-ip 192.168.77.113] [--passphrase A1B2C3] [--method auto] [--app com.webos.app.voiceweb] [--param URL] [--download-only]
 ##
 ## Help:
 ## python3 launcher.py --help
@@ -137,6 +137,7 @@ def main():
                         help="method to use: manifestbro or flipperbro")
     parser.add_argument("--app", metavar="APP", help="(advanced users) app to display our html")
     parser.add_argument("--param", metavar="PARAM", help="(advanced users) launch param to launch our app")
+    parser.add_argument("--download-only", action="store_true", help="download all assets and exit, good for offline use later")
     args = parser.parse_args()
     if not 0 < args.local_port < 65536:
         parser.error(f"--local-port must be between 1 and 65535, not {args.local_port}")
@@ -171,6 +172,11 @@ def main():
         crlf_fixed.append(rel_path)
     if crlf_fixed:
         print(orange(f"fixed windows CRLF line endings in: {', '.join(crlf_fixed)} (the TV cannot run files with them)"))
+
+    ## --download-only param
+    if args.download_only:
+        print("all assets are downloaded, the script is ready for offline use")
+        return
 
     ## static fileserver (serving from webroot folder next to this python file)
     try:
