@@ -97,6 +97,9 @@ def talk_to_tv(server, tv, my_ip, args):
 
         if tv.firmware:
             print(f"the TV runs firmware {tv.firmware}")
+        otaid = ssap.ota_id(ws)
+        if otaid:
+            print(f"the TV's OTA ID is {otaid}")
         if tv.webos is None:
             sys.exit("could not detect the webOS version")
 

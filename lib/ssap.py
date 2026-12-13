@@ -2,7 +2,7 @@
 ##
 ## websocket implementation is a bit boilerplae-y, but we only need standard library :)
 ##
-## usage: from lib import ssap -> with ssap.WebSocket(tv.ip) as ws: ssap.hello(ws), ssap.register(ws), ssap.close(ws, ...), ssap.launch(ws, ...)
+## usage: from lib import ssap -> with ssap.WebSocket(tv.ip) as ws: ssap.hello(ws), ssap.register(ws), ssap.app_ids(ws), ssap.ota_id(ws), ssap.close(ws, ...), ssap.launch(ws, ...)
 
 import base64, json, os, socket, ssl
 
@@ -145,6 +145,21 @@ def firmware_version(ws):
             print(orange(f"could not read the firmware version: {msg.get('error') or json.dumps(payload)}"))
         return version
 
+## get TV's OTA ID (like "HE_DTV_W23M_AFADATAA")
+## very useful in bug reports to identify the exact model family
+def ota_id(ws):
+    ws.send({"id": "otaid", "type": "request", "uri": "ssap://config/getConfigs",
+             "payload": {"configNames": ["tv.nyx.otaId"]}})
+    while True:
+        msg = ws.receive(timeout=15)
+        if msg.get("id") != "otaid":
+            continue
+        payload = msg.get("payload") or {}
+        ota = (payload.get("configs") or {}).get("tv.nyx.otaId")  ## a missing config comes back in "missingConfigs" instead
+        if not ota:
+            print(orange(f"could not read the OTA ID: {msg.get('error') or json.dumps(payload)}"))
+        return ota
+
 ## returns (hardware region, country, LG Services Country)
 def region(ws):
     names = ["tv.model.hwSettingGroup", "system.country", "system.smartServiceCountry"]
@@ -157,6 +172,18 @@ def region(ws):
         if len(configs) < len(names):
             print(orange(f"could not read all of the region info: {msg.get('error') or json.dumps(msg.get('payload'))}"))
         return tuple(configs.get(name) for name in names)
+
+## fetch installed apps from the TV (to give the user more friendly message if his favourite app he wants to launch is missing / not installed yet)
+def app_ids(ws):
+    ws.send({"id": "apps", "type": "request", "uri": "ssap://com.webos.applicationManager/listApps", "payload": {}})
+    while True:
+        msg = ws.receive(timeout=15)
+        if msg.get("id") != "apps":
+            continue
+        payload = msg.get("payload") or {}
+        if msg.get("type") == "error" or payload.get("returnValue") is False:
+            raise SSAPError(f"the TV refused to list its apps: {msg.get('error') or payload.get('errorText') or 'no reason given'}\n{json.dumps(msg)}")
+        return {app.get("id") for app in payload.get("apps") or []}
 
 def launch(ws, app_id, params):
     ws.send({"id": "launch", "type": "request", "uri": "ssap://system.launcher/launch",

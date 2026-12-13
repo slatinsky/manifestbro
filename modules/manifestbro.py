@@ -6,7 +6,7 @@
 import sys
 
 from lib import ssap
-from lib.console import red
+from lib.console import gray, red
 from lib.tv import version_number
 
 
@@ -51,6 +51,15 @@ def run(ctx):
     else:
         app = ctx.args.app or "com.webos.app.tinybrowser"
         launch_param = ctx.args.param or "contentTarget"
+
+    ## print a better msg if the tv is patched
+    app_ids = ssap.app_ids(ctx.ws)
+    # print(gray(app_ids))
+    if not ctx.args.app:
+        if app not in app_ids:
+            print(red(f"this TV doesn't have {app}, which means that it is very likely patched. Block snu.lge.com domain to stop the updates and wait for a new method. Trying anyway, but don't expect this to work. You will very likely get '500 Application error'"))
+        else:
+            print(f"{app} is installed, let's try it")
 
     ## relaunching a running app does not reload its page, so close it first
     ssap.close(ctx.ws, app)
