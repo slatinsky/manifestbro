@@ -22,7 +22,7 @@ def run(ctx):
     if not ctx.tv.devmode:
         sys.exit(red("turn on 'Dev Mode status' in the devmode app on the TV, then run this again"))
     ## the staging needs devmode ssh, ask for the passphrase and connect
-    if not (devmode.is_ssh_available() and devmode.login(ctx.tv, ctx.args.passphrase)):  ## --passphrase from the command line (if set)
+    if not (devmode.is_ssh_available(ctx.client) and devmode.login(ctx.tv, ctx.args.passphrase)):  ## --passphrase from the command line (if set)
         sys.exit(red("the race needs devmode ssh, which did not work (see the messages above)"))
     ## the TV info it prints helps us A LOT when someone tells us "your app doesn't work"
     info_request = json.dumps({"keys": ["modelName", "otaId", "firmwareVersion", "sdkVersion"]})
@@ -54,10 +54,12 @@ def run(ctx):
 
     def won_ping(query):  ## the race payload runs as root on the TV - this ping means it just won
         state["won"].set()
+        ctx.root["rooted"] = True  ## for the environment block (launcher.py prints it at the end)
         return None  ## a 204 answer is enough
 
     def done_ping(query):  ## run-autoroot.sh pings autoroot's exit code here the moment autoroot.sh finishes
         state["autoroot_rc"] = query.get("rc", [""])[0]
+        ctx.root["rc"] = state["autoroot_rc"]  ## for the environment block
         state["done"].set()
         return None
 

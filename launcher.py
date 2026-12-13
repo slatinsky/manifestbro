@@ -15,12 +15,13 @@
 ##
 ## made by Slada
 
-import argparse, dataclasses, importlib, os, sys, time
+import argparse, atexit, dataclasses, importlib, os, sys, time
 
 ## our own modules from the lib folder next to this script
 ## (the portable python from launcher-windows.bat doesn't look for modules next to the script, so we add this folder ourselves)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import discovery, firewall, logs, ssap
+from lib.client import check_client
 from lib.console import orange, setup_terminal
 from lib.errors import LauncherError
 from lib.files import download_missing, missing_files, write_private_file
@@ -72,6 +73,48 @@ class Context:
     local_port: int     ## the port the TV connects back to
     args: object        ## the command line arguments (argparse.Namespace)
     script_dir: str     ## where launcher.py (and webroot/) lives
+    client: object      ## the computer we run on (lib.client.Client), collected once at startup
+    ## what the method achieved on the TV: the module updates it as its installer
+    ## reports back (rooted = it runs as root, uid = what it reported, rc = its
+    ## exit code once finished), and the environment block prints it at the end
+    root: dict = dataclasses.field(default_factory=lambda: {"rooted": False, "uid": None, "rc": None})
+
+
+## the command line params exactly as the user typed them (for a bug report)
+## passphrase is masked
+def used_params():
+    masked = []
+    for word in sys.argv[1:]:
+        if masked and masked[-1] == "--passphrase":
+            masked.append("*" * len(word))             ## the value after a separated --passphrase
+        elif word.startswith("--passphrase="):
+            masked.append("--passphrase=" + "*" * len(word.partition("=")[2]))  ## the --passphrase=value form
+        else:
+            masked.append(word)
+    return " ".join(masked) or "(none set)"
+
+
+## the last thing every run prints (talk_to_tv registers it with atexit): a bug
+## report is just this log file, so it should end with everything we know
+def print_environment(ctx, otaid, module_name):
+    print("\n=== environment ===")
+    print(f"TV: {ctx.tv}")
+    if otaid:
+        print(f"OTA_ID: {otaid}")
+    if ctx.tv.region:
+        print(f"region: {ctx.tv.region}, country: {ctx.tv.country}, LG Services Country: {ctx.tv.service_country}")
+    print(f"method: {module_name}, cli params: {used_params()}")
+    print(f"computer: {ctx.client}, IP {ctx.my_ip}, port {ctx.local_port}")
+    ## what the method achieved (the module returns the status in ctx.root)
+    if ctx.root["rooted"] and ctx.root["rc"] == "0":
+        print("got root?: yes")
+    elif ctx.root["rooted"]:
+        detail = f"the install failed (exit code {ctx.root['rc']})" if ctx.root["rc"] else "the install did not finish"
+        print(f"got root?: yes, but {detail}")
+    else:
+        print("got root?: no")
+    print(f"full log file: {os.path.relpath(logs.log_file.name, script_dir)}")
+    print("=== environment ===")
 
 
 ## one whole conversation with the TV over SSAP: connect, pair, read the
@@ -80,7 +123,7 @@ class Context:
 ## loop can always start over with a fresh connection.
 ## (workaround for the com.webos.service.secondscreen.gateway crash -> we catch it and try again)
 ## returns what the module returned: True = wait for the page's /exit, False = quit right away
-def talk_to_tv(server, tv, my_ip, args):
+def talk_to_tv(server, tv, my_ip, args, client):
     print(f"connecting to the TV {tv.ip} over SSAP (wss://{tv.ip}:3001)")
     with ssap.WebSocket(tv.ip) as ws:
         tv.webos = ssap.hello(ws)
@@ -122,13 +165,26 @@ def talk_to_tv(server, tv, my_ip, args):
             module_name = "manifestbro"
 
         ## the module script does the actual work, we hand it everything it needs
+        ## (ctx also feeds the environment block below, so build it before registering)
+        ctx = Context(ws=ws, tv=tv, server=server, my_ip=my_ip, local_port=args.local_port,
+                      args=args, script_dir=script_dir, client=client)
+
+        ## whatever way the run ends (a failed method, CTRL+C, or success), the
+        ## last thing printed is the environment block - unregister first, so a retry
+        ## in the 3-attempt loop does not register a second copy
+        atexit.unregister(print_environment)
+        atexit.register(print_environment, ctx, otaid, module_name)
+
         module = importlib.import_module(f"modules.{module_name}")
-        return module.run(Context(ws=ws, tv=tv, server=server, my_ip=my_ip,
-                                  local_port=args.local_port, args=args, script_dir=script_dir))
+        return module.run(ctx)
 
 
 def main():
     setup_terminal()
+
+    ## collect env info about the computer for bug reports
+    ## `print_environment` shows it at script exit
+    client = check_client()
 
     ## optional command line params. Nothing set = find the TV via SSDP
     parser = argparse.ArgumentParser(description="Launch a website on your webos TV using tinybrowser, the easy way")
@@ -239,7 +295,7 @@ def main():
     ## secondscreen.gateway on freshly factory reseted 04.60.92 TVs crashes on the very first launch of the race page and the connection after that works correctly)
     for attempt in range(1, 4): ## these are actually only 3 attempts
         try:
-            wait_for_page = talk_to_tv(server, tv, my_ip, args)
+            wait_for_page = talk_to_tv(server, tv, my_ip, args, client)
             break  ## the method is on the case, the run continues below the loop
         except OSError as error:  ## the pairing prompt was not accepted in time, the tv hung up or went to sleep mid-talk, ...
             if attempt == 3:

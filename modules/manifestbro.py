@@ -12,25 +12,25 @@ from lib.tv import version_number
 
 def run(ctx):
     ## the installer script (running on the TV) reports to /rooted, and our
-    ## page polls the same url to show the result on the TV screen
-    root_report = {"rooted": False, "uid": None, "rc": None}
+    ## page polls the same url to show the result on the TV screen.
+    ## ctx.root IS that report - launcher.py prints it in the environment block at the end
 
     def rooted(query):
         if "tv" in query:  ## the installer pings with ?tv=1, the page polls without it
             if "uid" in query:
                 ## set rooted before uid, so a page poll landing between these two
                 ## lines can never see the uid without the rooted answer with it
-                if query["uid"][0] == "0" and not root_report["rooted"]:
-                    root_report["rooted"] = True
+                if query["uid"][0] == "0" and not ctx.root["rooted"]:
+                    ctx.root["rooted"] = True
                     print("ROOTED: the installer is running as root", flush=True)
-                root_report["uid"] = query["uid"][0]
+                ctx.root["uid"] = query["uid"][0]
             if "rc" in query:
-                root_report["rc"] = query["rc"][0]
+                ctx.root["rc"] = query["rc"][0]
                 if query["rc"][0] == "0":
                     print("rooting complete - reboot the TV to keep root", flush=True)
                 else:
                     print(red(f"rooting failed: the installer exited with code {query['rc'][0]} (the TV screen shows what went wrong)"), flush=True)
-        return root_report
+        return ctx.root
 
     ctx.server.add_json_route("/rooted", rooted)
 

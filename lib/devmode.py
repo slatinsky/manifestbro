@@ -1,7 +1,7 @@
 ## devmode SSH: get the locked key from the key server (port 9991), log in to the TV as prisoner (port 9922) and run commands / upload files
-## usage: from lib import devmode -> devmode.login(tv), devmode.run_on_tv(tv, "uname -a")
+## usage: from lib import devmode -> devmode.is_ssh_available(client), devmode.login(tv), devmode.run_on_tv(tv, "uname -a")
 
-import http.client, os, shlex, shutil, subprocess, sys, urllib.request
+import http.client, os, shlex, subprocess, urllib.request
 
 from .console import gray, orange
 from .errors import LauncherError
@@ -13,20 +13,19 @@ class DevmodeError(LauncherError):
     pass
 
 
-## devmode needs the ssh and ssh-keygen commands of the OS (OpenSSH client)
-## returns True if we have both of them, otherwise tells the user how to get them and returns False
-def is_ssh_available():
-    missing = [command for command in ("ssh", "ssh-keygen") if not shutil.which(command)]
-    if not missing:
+## devmode needs the ssh and ssh-keygen commands of the OS (OpenSSH client), client = what lib/client.py check_client() found out about this computer
+## returns True if we have them (client.ssh), otherwise tells the user how to get them and returns False
+def is_ssh_available(client):
+    if client.ssh:
         return True
 
-    if "com.termux" in sys.prefix:  ## android
+    if client.termux:               ## android
         how_to_install = 'run "pkg install openssh -y"'
     elif os.name == "nt":           ## windows
         how_to_install = 'add "OpenSSH Client" in Settings -> Optional features, then open a new terminal'
     else:                           ## linux, mac
         how_to_install = 'install the OpenSSH client with your package manager (for example "sudo apt install openssh-client")'
-    print(orange(f"can't connect via devmode, these commands are missing: {', '.join(missing)}\n"
+    print(orange("can't connect via devmode, the ssh commands are missing\n"
                  f"to fix it, {how_to_install} and run this again"))
     return False
 
