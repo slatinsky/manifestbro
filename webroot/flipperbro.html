@@ -356,6 +356,8 @@
 			}
 
 			async function run() {
+				log(`app ${window.PalmSystem && window.PalmSystem.identifier || 'an unknown app window'}, ` +
+					`webOSServiceBridge ${typeof window.webOSServiceBridge}, PalmServiceBridge ${typeof window.PalmServiceBridge}`)
 				// show on screen which TV we are rooting (will help us a lot if the person just send us a photo of the TV with comment "not working")
 				try {
 					log('getting TV info');

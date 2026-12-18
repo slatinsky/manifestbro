@@ -263,6 +263,8 @@
 	}
 
 	async function run() {
+		log(`app ${window.PalmSystem && window.PalmSystem.identifier || 'an unknown app window'}, ` +
+			`webOSServiceBridge ${typeof window.webOSServiceBridge}, PalmServiceBridge ${typeof window.PalmServiceBridge}`)
 		log("getting TV info")
 		const tvInfo = await call(
 			'luna://com.webos.service.tv.systemproperty/getSystemInfo',
