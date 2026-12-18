@@ -10,6 +10,27 @@ from lib.console import gray, red
 from lib.tv import version_number
 
 
+## this is our main method, so we will try this one first
+## (we are not starting at 1, in case we will add better methods in the future)
+PRIORITY = 300
+
+## the files this method needs (the launcher checks them and fixes CRLF endings)
+required_files = [
+    "webroot/manifestbro.html",
+    "webroot/assets/manifestbro/install-hbchannel-template.sh",
+    "webroot/assets/manifestbro/install.manifest.json",
+    "webroot/assets/manifestbro/install.service",
+]
+
+
+def supports(tv):
+    if version_number(tv.webos) < (5, 3):  ## voiceweb is available at webos 5.3.0 and higher
+        return None
+    if tv.webos == "7.6.0" and tv.firmware and version_number(tv.firmware) >= (4, 60, 92):
+        return None    ## return as unsupported, flipperbro will be used instead
+    return "continuing with manifestbro method"
+
+
 def run(ctx):
     ## the installer script (running on the TV) reports to /rooted, and our
     ## page polls the same url to show the result on the TV screen.
@@ -57,7 +78,7 @@ def run(ctx):
     # print(gray(app_ids))
     if not ctx.args.app:
         if app not in app_ids:
-            print(red(f"this TV doesn't have {app}, which means that it is very likely patched. Block snu.lge.com domain to stop the updates and wait for a new method. Trying anyway, but don't expect this to work. You will very likely get '500 Application error'"))
+            print(red(f"this TV doesn't have {app}, which means that it is very likely patched. Block snu.lge.com domain to stop the updates and check back later for a new method. Trying anyway, but don't expect this to work. You will very likely get '500 Application error'"))
         else:
             print(f"{app} is installed, let's try it")
 

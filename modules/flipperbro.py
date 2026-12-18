@@ -16,6 +16,34 @@ import json, sys, threading, time, urllib.parse
 from lib import devmode, ssap
 from lib.console import gray, red
 from lib.devmode import DevmodeError
+from lib.tv import version_number
+
+## executed after manifestbro (PRIORITY 300) module 
+PRIORITY = 600
+
+## flipperbro requires compiled flipper binary
+## compiling for different arch is not that easy, so we provide pre-compiled binary
+## the build is provably built from flipper.c by github provenance if you want to check it
+## also precompiled binary should allow you to run flipperbro in a-Shell app on iOS :)
+downloads = {
+    "webroot/assets/flipperbro/flipper": "https://github.com/slatinsky/manifestbro/releases/latest/download/flipper",
+}
+
+## the files this method needs (the launcher checks them and fixes CRLF endings)
+required_files = [
+    "webroot/flipperbro.html",
+    "webroot/assets/flipperbro/flipper",
+    "webroot/assets/flipperbro/race-service-template.js",
+    "webroot/assets/flipperbro/run-autoroot.sh",
+    "webroot/assets/flipperbro/stage.sh",
+]
+
+
+## pick flipperbro only for webos 7.6.0 and firmware 04.60.92+, there are much easier methods for other FWs
+def supports(tv):
+    if tv.webos != "7.6.0" or not tv.firmware or version_number(tv.firmware) < (4, 60, 92):
+        return None
+    return f"firmware {tv.firmware} patched the manifestbro method, continuing with flipperbro method"
 
 
 def run(ctx):

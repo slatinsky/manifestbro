@@ -22,7 +22,11 @@ the bros save the day again
 
 ## known patched firmware
 
-33.31.90, 33.18.15. I suggest not updating to those. 04.56.80 is also very likely patched.
+33.31.90, 33.18.15, 04.56.80. If you are not sure if your TV is supported, just try it. Failed attempts will not break your TV. Do not update to latest, your TV may be next.
+
+After finishing the setup, enabling "Block system updates" setting in homebrew channel is highly recommended. No one knows what the new updates will bring and firmware downgrades are not that easy.
+
+I want to tell you one very important thing: if you find a way to root known patched firmware, nice job. But please don't release any details publicly. It ruins it for everyone.
 
 
 ## usage (windows)
@@ -59,9 +63,20 @@ python3 launcher.py
 
 then accept a pairing prompt on your TV. Don't forget to allow incoming 50000/TCP if you use firewall.
 
+
+## usage (iOS)
+
+you can use [a-Shell](https://apps.apple.com/us/app/a-shell/id1473805438) app (it should already have git (lg2), python3 and ssh client preinstalled). I don't use iOS myself, but something like this should work:
+
+```bash
+lg2 clone https://github.com/slatinsky/manifestbro.git manifestbro
+cd manifestbro
+python3 launcher.py
+```
+
 ## logs
 
-the script will put logs into `logs/` folder, useful for bug reports.
+the script will put logs into `logs/` folder, useful for bug reports. Please do not leave out OTA ID from your issues if possible.
 
 
 ## how it works

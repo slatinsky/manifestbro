@@ -15,48 +15,35 @@
 ##
 ## made by Slada
 
-import argparse, atexit, dataclasses, importlib, os, sys, time
+import argparse, atexit, dataclasses, glob, importlib, os, sys, time
 
 ## our own modules from the lib folder next to this script
 ## (the portable python from launcher-windows.bat doesn't look for modules next to the script, so we add this folder ourselves)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import discovery, firewall, logs, ssap
 from lib.client import check_client
-from lib.console import orange, setup_terminal
+from lib.console import orange, red, setup_terminal
 from lib.errors import LauncherError
 from lib.files import download_missing, missing_files, write_private_file
-from lib.tv import check_tv, choose_tv, version_number
+from lib.tv import check_tv, choose_tv
 from lib.webserver import start_server
 
 local_port = 50000             # port which the TV will use to connect back (change using --local-port 50000 param)
 
-## dependencies we fetch if we don't have them yet: telnetd and hbc.ipk from
-## the webosbrew org, and the flipper helper binary from this project's own
-## github releases (the "flipper release" workflow builds it from flipper.c)
+## every method needs these dependencies
+## note that modules (modules/*.py) can add new downloads to this dict at startup
+## (we download everything at startup, so the script can be used fully offline later)
 downloads = {
     "webroot/assets/telnetd": "https://raw.githubusercontent.com/webosbrew/webos-homebrew-channel/main/services/bin/telnetd",
     "webroot/assets/hbc.ipk": "https://github.com/webosbrew/webos-homebrew-channel/releases/download/v0.8.0/org.webosbrew.hbchannel_0.8.0_all.ipk",
-    ## releases/latest always points at the newest flipper release - the script
-    ## would need a new url every time we rebuild flipper without it
-    "webroot/assets/flipperbro/flipper": "https://github.com/slatinsky/manifestbro/releases/latest/download/flipper",
 }
 
-## check that we have all these required files
+## check that we have all these shared required files
+## (modules/*.py) add their own assets to this list at startup
 required_files = [
     "webroot/assets/hbc.ipk",
     "webroot/assets/telnetd",
     "webroot/assets/autoroot-template.sh",
-
-    "webroot/manifestbro.html",
-    "webroot/assets/manifestbro/install-hbchannel-template.sh",
-    "webroot/assets/manifestbro/install.manifest.json",
-    "webroot/assets/manifestbro/install.service",
-
-    "webroot/flipperbro.html",
-    "webroot/assets/flipperbro/flipper",
-    "webroot/assets/flipperbro/race-service-template.js",
-    "webroot/assets/flipperbro/run-autoroot.sh",
-    "webroot/assets/flipperbro/stage.sh",
 ]
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -117,13 +104,43 @@ def print_environment(ctx, otaid, module_name):
     print("=== environment ===")
 
 
+
+## the idea is that this launcher.py and it's shared libraries (lib/*.py) are
+## just a framework for writing different methods
+##
+## the methods are plug-ins: every modules/*.py script declares 
+## - which TVs it can root (supports)
+## - what it needs
+##   - PRIORITY                  = in which order it is executed, the modules with lower priority are tried first
+##   - required_files, downloads = new method only files
+##
+## these modules do the actual work, the launcher itself knows
+## nothing about the them - it just loads whatever it finds in that folder,
+##
+## IMPORTANT - do not run untrusted modules from people you don't trust, always check their code! These modules are not sandboxed
+def discover_modules():
+    modules = {}
+    for path in sorted(glob.glob(os.path.join(script_dir, "modules", "*.py"))):
+        name = os.path.basename(path)[:-3]
+        if name.startswith("_"):
+            continue  ## __init__.py and other helpers are not methods
+        try:
+            modules[name] = importlib.import_module(f"modules.{name}")
+        except Exception as error:
+            ## a module for a newer launcher/lib can fail to load (we can and will break the compatibility in the future)
+            ## (a missing lib function, ...) - just print a warning and continue loading other modules, the other methods still work
+            print(orange(f"could not load the {name} method: {error}\n"
+                          "  (maybe you are running outdated version of the launcher?)"))
+    return modules
+
+
 ## one whole conversation with the TV over SSAP: connect, pair, read the
 ## versions, and end with the right method on the case (a module script from
 ## modules/). Everything the TV can hang up on lives in here, so the retry
 ## loop can always start over with a fresh connection.
 ## (workaround for the com.webos.service.secondscreen.gateway crash -> we catch it and try again)
 ## returns what the module returned: True = wait for the page's /exit, False = quit right away
-def talk_to_tv(server, tv, my_ip, args, client):
+def talk_to_tv(server, tv, my_ip, args, client, modules):
     print(f"connecting to the TV {tv.ip} over SSAP (wss://{tv.ip}:3001)")
     with ssap.WebSocket(tv.ip) as ws:
         tv.webos = ssap.hello(ws)
@@ -150,19 +167,21 @@ def talk_to_tv(server, tv, my_ip, args, client):
         print(f"the TV is made for region {tv.region}, country is set to {tv.country}, LG Services Country to {tv.service_country}")
 
         ## NOW we have enough info to pick the method
-        if args.method == "manifestbro":
-            print('you have used "--method manifestbro" - forcing the use of manifestbro method')
-            module_name = "manifestbro"
-        elif args.method == "flipperbro":
-            print('you have used "--method flipperbro" - forcing the use of flipperbro method')
-            module_name = "flipperbro"
-        elif tv.webos == "7.6.0" and tv.firmware and version_number(tv.firmware) >= (4, 60, 92):
-            ## firmware 04.60.92 patched the basic method, those TVs need the race module
-            print(f"firmware {tv.firmware} patched the manifestbro method, continuing with flipperbro method")
-            module_name = "flipperbro"
+        if args.method != "auto":
+            print(f'you have used "--method {args.method}" - forcing the use of {args.method} method')
+            module_name = args.method
         else:
-            print("continuing with manifestbro method")
-            module_name = "manifestbro"
+            ## ask every method, in PRIORITY order, if it supports this TV -
+            ## the first yes wins, and the message it answers with says why it was picked
+            for module_name in sorted(modules, key=lambda name: modules[name].PRIORITY):
+                why = modules[module_name].supports(tv)
+                if why:
+                    print(why)
+                    break
+            else:
+                sys.exit(red(f"none of our methods ({', '.join(sorted(modules))}) can root this TV "
+                             f"(webOS {tv.webos}, firmware {tv.firmware or 'unknown'}). "
+                             "Don't update and check back later, you may be able to root in the future if you block updates right now ;). (Block domain snu.lge.com)"))
 
         ## the module script does the actual work, we hand it everything it needs
         ## (ctx also feeds the environment block below, so build it before registering)
@@ -182,6 +201,10 @@ def talk_to_tv(server, tv, my_ip, args, client):
 def main():
     setup_terminal()
 
+    ## load modules from modules/*.py
+    ## broken modules are skipped (and ignored) with an orange warning printed
+    modules = discover_modules()
+
     ## collect env info about the computer for bug reports
     ## `print_environment` shows it at script exit
     client = check_client()
@@ -192,8 +215,8 @@ def main():
     parser.add_argument("--local-port", type=int, default=local_port, help=f"port which the TV will use to connect back (default: {local_port})")
     parser.add_argument("--tv-ip", help="IP of your TV (default: finds TVs via SSDP and lets you pick one)")
     parser.add_argument("--passphrase", help="passphrase from the Developer Mode app on the TV, to connect via devmode (default: asks for it if needed)")
-    parser.add_argument("--method", choices=("auto", "manifestbro", "flipperbro"), default="auto",
-                        help="method to use: manifestbro or flipperbro")
+    parser.add_argument("--method", choices=("auto",) + tuple(sorted(modules)), default="auto",
+                        help="method to use (default: auto - picks the best one for your TV)")
     parser.add_argument("--app", metavar="APP", help="(advanced users) app to display our html")
     parser.add_argument("--param", metavar="PARAM", help="(advanced users) launch param to launch our app")
     parser.add_argument("--download-only", action="store_true", help="download all assets and exit, good for offline use later")
@@ -206,7 +229,12 @@ def main():
     log_path = logs.start(os.path.join(script_dir, "logs"))
     print(f"keeping the log of this run in {os.path.relpath(log_path, script_dir)}")
 
-    ## download hbc.ipk, telnetd and the flipper binary, then make sure no required file is missing
+    ## every method can define its own downloads and files it needs
+    for name in sorted(modules):
+        downloads.update(getattr(modules[name], "downloads", {}))
+        required_files.extend(modules[name].required_files)
+
+    ## download hbc.ipk, telnetd and whatever the methods needs, then make sure no required file is missing
     download_missing(script_dir, downloads)
     missing = missing_files(script_dir, required_files)
     if missing:
@@ -295,7 +323,7 @@ def main():
     ## secondscreen.gateway on freshly factory reseted 04.60.92 TVs crashes on the very first launch of the race page and the connection after that works correctly)
     for attempt in range(1, 4): ## these are actually only 3 attempts
         try:
-            wait_for_page = talk_to_tv(server, tv, my_ip, args, client)
+            wait_for_page = talk_to_tv(server, tv, my_ip, args, client, modules)
             break  ## the method is on the case, the run continues below the loop
         except OSError as error:  ## the pairing prompt was not accepted in time, the tv hung up or went to sleep mid-talk, ...
             if attempt == 3:
