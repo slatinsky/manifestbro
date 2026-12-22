@@ -1,0 +1,441 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>jsbro2</title>
+<style>
+	html {
+		height: 100%
+	}
+
+	body {
+		background: #000;
+		color: #fff;
+		font: 24px/1.5 sans-serif;
+		margin: 0;
+		padding: 2rem;
+		box-sizing: border-box;
+		height: 100%;
+		display: flex;
+		flex-direction: column
+	}
+
+	#tvinfo {
+		white-space: pre-wrap;
+		color: #7ff;
+		margin-bottom: 1rem;
+	}
+
+	#status {
+		font-size: 2rem;
+		font-weight: bold;
+		min-height: 3rem;
+		margin-bottom: 1rem;
+	}
+
+	#log {
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow-y: auto;
+	}
+
+	#log .time {
+		color: gray;
+	}
+</style>
+<h1>jsbro2</h1>
+<div id="tvinfo"></div>
+<div id="status"></div>
+<div id="log"></div>
+
+<script>
+	// report JS errors back to the launcher, so bug reports are more useful.
+	// also shows the error on the TV screen in red instead of nothing
+	// helps better diagnose issues like this one https://github.com/slatinsky/manifestbro/issues/7
+	//
+	// it has to be its own script block, because the browser
+	// parses every script block as a whole before running it, and one syntax
+	// error means nothing in that block runs, the window.onerror line included.
+	// it also cannot call any helper below: an error can strike before they exist.
+	window.onerror = function (message, source, line, column) {
+		var text = 'JS error: ' + message + (line ? ' (' + source.split('/').pop() + ':' + line + ':' + column + ')' : '');
+		var x = new XMLHttpRequest();   // best effort, the launcher may be gone already
+		x.open('GET', '/log?m=' + encodeURIComponent(text), true);
+		x.send();
+		var status = document.getElementById('status');
+		status.textContent = text;  // the big status line is free anyway - this page is dead now
+		status.style.color = '#ff7474';
+	};
+</script>
+
+<script>
+	// this is ugly ugly ES5, because webos 4 ships with chromium 53 :( :( :(. I got so used to async/await syntax
+
+	var tvinfoDiv = document.getElementById('tvinfo');
+	var statusDiv = document.getElementById('status');
+	var logDiv = document.getElementById('log');
+	var keepalive = [];   // hold every bridge here: old firmwares gc running bridges otherwise
+	var base = location.href.slice(0, location.href.lastIndexOf('/') + 1);
+
+	// the big line on top of the screen tells the user what phase we are in
+	function setStatus(text, color) {
+		statusDiv.textContent = text;
+		statusDiv.style.color = color || '';
+	}
+
+	// one line in the log box: gray time, then the message (optionally colored)
+	function appendLog(time, message, color) {
+		var entry = document.createElement('div');
+		if (color) entry.style.color = color;  // color the message (the timestamp stays gray)
+		var timeSpan = document.createElement('span');
+		timeSpan.className = 'time';
+		timeSpan.textContent = time;
+		entry.appendChild(timeSpan);
+		entry.appendChild(document.createTextNode(' ' + message));
+		logDiv.appendChild(entry);
+		logDiv.scrollTop = logDiv.scrollHeight;
+	}
+
+	// send the /log requests one after another, so the lines arrive back in the order they were made
+	var logQueue = [];
+	var logBusy = false;
+	function logToServer(url) {
+		logQueue.push(url);
+		if (!logBusy) logNext();
+	}
+	function logNext() {
+		if (!logQueue.length) {
+			logBusy = false;
+			return;
+		}
+		logBusy = true;
+		var x = new XMLHttpRequest();
+		x.open('GET', logQueue.shift(), true);
+		x.onreadystatechange = function () {
+			if (x.readyState === 4) logNext();   // a failed send counts as done: logging must never block the flow
+		};
+		x.send();
+	}
+	// wait until every queued line reached the server (used before /exit)
+	function waitLogQueue(cb) {
+		if (!logBusy && !logQueue.length) return cb();
+		window.setTimeout(function () { waitLogQueue(cb); }, 100);
+	}
+
+	function log(message, color) {
+		var time = new Date().toLocaleTimeString();
+		appendLog(time, message, color);
+		// the launcher prints it in the terminal (lib/webserver.py's /log endpoint)
+		logToServer('/log?m=' + encodeURIComponent(message));
+	}
+
+	function get(url, cb) {
+		var x = new XMLHttpRequest();
+		x.open('GET', url, true);
+		x.onreadystatechange = function () {
+			if (x.readyState === 4 && cb) cb(x.status, x.responseText);
+		};
+		x.send();
+	}
+
+	function head(url, cb) {
+		var x = new XMLHttpRequest();
+		x.open('HEAD', url, true);
+		x.onreadystatechange = function () {
+			if (x.readyState === 4 && cb) {
+				cb(x.status);
+				cb = null;   // fire once: a HEAD has no body to wait for
+			}
+		};
+		x.send();
+	}
+
+	function uid() { return String(new Date().getTime()); }
+
+	function makeBridge() {
+		if (typeof window.webOSServiceBridge === 'function') return new window.webOSServiceBridge();
+		if (typeof window.PalmServiceBridge === 'function') return new window.PalmServiceBridge();
+		return null;
+	}
+
+	// call a luna api. the optional timeout fires the callback with null:
+	// not every tv answers every call, and without it the whole page would hang
+	function call(uri, params, timeout, cb) {
+		var b = makeBridge();
+		if (!b) { log('no service bridge available!', '#ff7474'); if (cb) cb(null); return; }
+		var done = false;
+		b.onservicecallback = function (message) {
+			if (done) return;
+			done = true;
+			keepalive.push(b);
+			if (cb) cb(message);
+		};
+		b.call(uri, JSON.stringify(params || {}));
+		if (timeout) {
+			window.setTimeout(function () {
+				if (!done) {
+					done = true;
+					keepalive.push(b);
+					if (cb) cb(null);
+				}
+			}, timeout);
+		}
+	}
+
+	// download a file into the downloads dir via the tv's download manager
+	// remember tickets (returned via callback), so we can cleanup downloaded files
+	function download(url, cb) {
+		var name = url.slice(url.lastIndexOf('/') + 1).split('?')[0];
+		var b = makeBridge();
+		if (!b) { log('no service bridge available!', '#ff7474'); cb(null); return; }
+		var done = false;
+		var ticket = null;
+		b.onservicecallback = function (message) {
+			var response;
+			try { response = JSON.parse(message); }
+			catch (e) { return; }
+			if (response.ticket != null) ticket = response.ticket;  // the download manager names every download by ticket - remember ours so the cleanup can make it delete the file
+			if (response.completed === true) {
+				if (done) return;
+				done = true;
+				keepalive.push(b);
+				// "completed" can still mean the tv saved an error page, so check the http code
+				var status = response.httpStatus || response.completionStatusCode;
+				if (typeof status === 'number' && status >= 400) {
+					log('download ' + name + ' => HTTP ' + status, '#ff7474');
+					cb(null);
+					return;
+				}
+				log('downloaded ' + name);
+				cb(ticket);
+			} else if (response.returnValue === false) {
+				if (done) return;
+				done = true;
+				keepalive.push(b);
+				log('download failed: ' + message, '#ff7474');
+				cb(null);
+			}
+			// start acks and progress updates: keep waiting
+		};
+		b.call('luna://com.webos.service.downloadmanager/download', JSON.stringify({
+			target: url, targetDir: '/media/internal/downloads',
+			targetFilename: name, subscribe: true
+		}));
+		window.setTimeout(function () {
+			if (!done) {
+				done = true;
+				log('download timeout: ' + name, '#ff7474');
+				cb(null);
+			}
+		}, 60000);
+	}
+
+	function downloadAll(urls, cb) {
+		var i = 0;
+		var tickets = [];
+		var step = function () {
+			if (i >= urls.length) return cb(true, tickets);
+			var url = urls[i];
+			i++;
+			download(url + '?x=' + uid(), function (ticket) {
+				tickets.push(ticket);
+				if (ticket == null) return cb(false, tickets);
+				step();
+			});
+		};
+		step();
+	}
+
+	// ask the download manager to delete the files 
+	// if we got root, the installer already deletes them. This just handles the case if we didn't get root
+	function deleteDownloads(tickets, cb) {
+		var i = 0;
+		var step = function () {
+			if (i >= tickets.length) return cb();
+			var ticket = tickets[i];
+			i++;
+			// a delete that never answers must not block the exit - the 8s
+			// timeout in call() moves on to the rest either way
+			if (ticket == null) return step();
+			call('luna://com.webos.service.downloadmanager/deleteDownloadedFile', { ticket: ticket }, 8000, step);
+		};
+		step();
+	}
+
+	// ask the launcher whether the installer (running on the tv) has reported
+	// itself yet - it pings the launcher the moment it starts as root, and once
+	// more with its exit code when it is done
+	//
+	// the flow is as follows:
+	// installer on the TV when it gets root -> your python3 script on your PC -> status via /rooted endpoint (poll this rootReport func)
+	function rootReport(cb) {
+		get('rooted?x=' + uid(), function (status, text) {
+			if (status !== 200) return cb({ rooted: false, uid: null, rc: null });
+			try { cb(JSON.parse(text)); }
+			catch (e) { cb({ rooted: false, uid: null, rc: null }); }
+		});
+	}
+
+	// semver comparison function
+	function compareVersion(a, b) {
+		var i;
+		for (i = 0; i < Math.max(a.length, b.length); i++) {
+			var diff = (a[i] || 0) - (b[i] || 0);
+			if (diff) return diff;
+		}
+		return 0;
+	}
+
+	function finish(reason) {
+		log(reason);
+		// let every queued log reach the server before asking it to shut down
+		waitLogQueue(function () {
+			get('/exit');
+		});
+	}
+
+	// after the installer reported root: show it, then wait for its exit code
+	// (installing the homebrew channel can take a few minutes, with retries on failure)
+	function watchInstall() {
+		setStatus('ROOTED!', '#7dff9b');
+		log('We are ROOT!', '#7dff9b');
+		setStatus('installing the homebrew channel - do not turn the TV off (timeout 5 minutes)');
+		log('waiting for the homebrew channel installer to finish');
+		var rc = null;
+		var attempt = 0;
+		var timer = window.setInterval(function () {
+			attempt++;
+			rootReport(function (r) {
+				if (r.rc != null) rc = r.rc;
+			});
+			if (rc !== null || attempt >= 60) {  // up to ~5 min
+				window.clearInterval(timer);
+				if (rc === '0') {
+					setStatus('done - reboot the TV now', '#7dff9b');
+					log('rooting complete - reboot the TV now to finish rooting', '#7dff9b');
+				} else if (rc !== null) {
+					setStatus('the install failed', '#ff7474');
+					log('rooted, but the installer exited with code ' + rc + ' - the TV screen shows what went wrong', '#ff7474');
+				} else {
+					setStatus('still installing - see the TV', '#ff6b6b');
+					log('the installer is taking very long - it may still be working, watch the TV screen', '#ff6b6b');
+				}
+				finish('done');
+			} else if (attempt % 6 === 0) {
+				log('still installing... ' + (attempt * 5) + 's');
+			}
+		}, 5000);
+	}
+
+	function spawnInstaller(tickets) {
+		setStatus('starting the installer...', '#69ddff');
+
+		// this is the most interesting part if you are one of a few people still there, still reading the raw source code, like in the old good days
+		// 
+		// we have already bootstraped our fake service,
+		// now here we launch our fake service with jsserver (which chdirs to downloads dir, reads our package.json and runs our main.js as root, which starts our installer)
+		// 
+		// ^~ is just a dummy argv[0]
+		// /tmp/run-js-service-no-cgroup is just a cgroup file where pid is written into, we don't care about that one too
+		//
+		// also we don't care about the reply from this service, we continue immediately and we will wait for the root flag from the installer instead
+
+		call('luna://com.webos.service.jsserver/run', {
+			inputParams: '-- /tmp/run-js-service-no-cgroup ^~ /media/internal/downloads'
+		}, 0, function (message) {
+			if (message) log('jsserver/run answered: ' + message);
+		});
+
+		// the installer reports to the launcher the moment it starts - that alone
+		// proves root, because the jsserver exploit runs it as root. asking the
+		setStatus('waiting for root... (timeout 10 seconds)', '#69ddff');
+		log('waiting for the installer to report root');
+		// the report normally lands within ~2s of the spawn,
+		// so give up quickly (if the TV is patched, but these old TVs are end of life, so they won't be).
+		// The sooner we give up, the sooner the cleanup runs
+		var report = { rooted: false, uid: null, rc: null };
+		var attempt = 0;
+		var timer = window.setInterval(function () {
+			attempt++;
+			rootReport(function (r) {
+				report = r;
+				if (report.rooted) {  // check first, give up only while there is nothing to report yet
+					window.clearInterval(timer);
+					watchInstall();
+				} else if (attempt >= 5) {  // up to ~10s
+					window.clearInterval(timer);
+					setStatus('did not get root', '#ff7474');
+					log(report.uid !== null
+						? 'the installer ran as uid ' + report.uid + ' instead of root - this TV is patched against the jsserver exploit'
+						: 'the installer never reported back - the exploit did not work on this TV', '#ff7474');
+					log('removing the downloaded files');
+					deleteDownloads(tickets, function () {
+						finish('done');
+					});
+				}
+			});
+		}, 2000);
+	}
+
+	function startDownloads() {
+		setStatus('downloading the files...', '#69ddff');
+		log('downloading files');
+		downloadAll([
+			base + 'assets/jsbro2/package.json',            // the fake service package: jsserver believes it is its own service...
+			base + 'assets/jsbro2/main.js',                 // ...whose main.js is our root installer starter
+			base + 'assets/jsbro2/install-hbchannel.sh',   // the launcher serves it with its address already filled in
+			base + 'assets/jsbro2/autoroot.sh',
+			base + 'assets/hbc.ipk',
+			base + 'assets/telnetd'
+			// base + 'assets/debug' - create the empty file webroot/assets/debug and uncomment to enable the temporary telnetd root shell in autoroot.sh
+		], function (ok, tickets) {
+			if (!ok) {
+				// the installer never ran in if we got there (if the TV is patched), so that means it didn't delete our downloads
+				// so remove them while we still hold the tickets to them
+				return deleteDownloads(tickets, function () {
+					setStatus('the downloads failed - see the log', '#ff7474');
+					finish('could not download the payload files (see the errors above)');
+				});
+			}
+			spawnInstaller(tickets);
+		});
+	}
+
+	// === the flow ===
+	setStatus('getting ready...', '#69ddff');
+	log('app ' + (window.PalmSystem && window.PalmSystem.identifier || 'an unknown app window') +
+		', webOSServiceBridge ' + typeof window.webOSServiceBridge +
+		', PalmServiceBridge ' + typeof window.PalmServiceBridge);
+
+	head(base, function (status) {
+		if (status !== 200) {
+			log('your computer is not reachable at ' + base + ' (check your firewall settings)', '#ff7474');
+			return;
+		}
+		log('your computer is reachable at ' + base);
+
+		log('getting TV info');
+		call('luna://com.webos.service.tv.systemproperty/getSystemInfo',
+			{ keys: ['modelName', 'otaId', 'firmwareVersion', 'sdkVersion'] }, 8000, function (message) {
+				var info = {};
+				try { info = JSON.parse(message) || {}; } catch (e) { }
+				var human = (info.modelName || '?') + ' (otaId ' + (info.otaId || '?') +
+					', firmware ' + (info.firmwareVersion || '?') + ', sdkVersion ' + (info.sdkVersion || '?') + ')';
+				tvinfoDiv.textContent = human;
+				log(human);
+
+				// warn if the TV's sdkVersion is not compatible with this method
+				var parts = String(info.sdkVersion || '').split('.');
+				var nums = [];
+				var allNums = parts.length > 0 && info.sdkVersion != null && info.sdkVersion !== '';
+				for (var i = 0; i < parts.length; i++) {
+					nums.push(parseInt(parts[i], 10));
+					if (isNaN(nums[i])) allNums = false;
+				}
+				if (allNums) {
+					// this method is for webOS 4.7-5.2 only
+					if (compareVersion(nums, [4, 7, 0]) < 0 || compareVersion(nums, [5, 3, 0]) >= 0)
+						log('your TV is on ' + info.sdkVersion + ', outside the webOS 4.7-5.2 this method is for (the launcher should have picked another method)', '#ff6b6b');
+				}
+				startDownloads();
+			});
+	});
+</script>

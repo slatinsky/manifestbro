@@ -1,28 +1,33 @@
-# manifestbro + flipperbro
+# manifestbro + flipperbro + jsbro2
 
 the bros save the day again
-
 
 ## prerequisites for manifestbro
 
 - webos 5.3.0 to webos 11.2.0. For webos 7.6.0-1902 (firmware 04.60.92) use flipperbro.
 - devmode NOT required
-- windows, linux, mac or android computer
+- windows, linux, mac, android or ios computer
 - TV connected to the same local network as your computer
-- the script automatically selects the correct method
 
 ## prerequisites for flipperbro
 
 - requires webos 7.6.0-1902 (firmware 04.60.92).
 - setup [devmode](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app) + enable keyserver in devmode app on the TV + keep devmode app open
-- windows, linux, mac or android computer
+- windows, linux, mac, android or ios computer
 - TV connected to the same local network as your computer
 - ssh command available on the system (should be already included on windows 10/11, mac, linux. If on android (termux) run `pkg install -y openssh` ).
-- the script automatically selects the correct method
+
+## prerequisites for jsbro2
+
+- webos 4.7.0 to webos 5.2.1 (for webos 5.3.0 and newer use manifestbro).
+- devmode NOT required
+- windows, linux, mac, android or ios computer
+- TV connected to the same local network as your computer
+
 
 ## known patched firmware
 
-33.31.90, 33.18.15, 04.56.80. If you are not sure if your TV is supported, just try it. Failed attempts will not break your TV. Do not update to latest, your TV may be next.
+04.56.80, 33.18.15, 33.31.90. If you are not sure if your TV is supported, just try it. Failed attempts will not break your TV. Do not update to latest firmware, your TV may be the next. The older firmware you have, the higher the chances you will be able to root it in the future.
 
 After finishing the setup, enabling "Block system updates" setting in homebrew channel is highly recommended. No one knows what the new updates will bring and firmware downgrades are not that easy.
 
@@ -33,7 +38,7 @@ I want to tell you one very important thing: if you find a way to root known pat
 
 find the green `code` button here on github -> press `download zip` + unzip the archive.
 
-then run `launcher-windows.bat` and then accept a pairing prompt on your TV.
+then run `launcher-windows.bat` and then accept a pairing prompt on your TV. The script will select the correct bro for your TV.
 
 If you have python 3.8+ installed on the system, it will use your system python, else it will download portable python from the official python.org site. It will also open the incoming 50000/TCP firewall rule for you while the script runs and will clean it up afterwards (that is why the bat script will ask you for admin access).
 
@@ -49,7 +54,7 @@ cd manifestbro
 python3 launcher.py
 ```
 
-then accept a pairing prompt on your TV.
+then accept a pairing prompt on your TV. The script will select the correct bro for your TV.
 
 ## usage (linux, mac)
 
@@ -61,7 +66,7 @@ cd manifestbro
 python3 launcher.py
 ```
 
-then accept a pairing prompt on your TV. Don't forget to allow incoming 50000/TCP if you use firewall.
+then accept a pairing prompt on your TV. Don't forget to allow incoming 50000/TCP if you use firewall. The script will select the correct bro for your TV.
 
 
 ## usage (iOS)

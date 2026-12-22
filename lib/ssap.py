@@ -142,7 +142,7 @@ def firmware_version(ws):
         payload = msg.get("payload") or {}
         version = (payload.get("configs") or {}).get("tv.nyx.firmwareVersion")
         if not version:
-            print(orange(f"could not read the firmware version: {msg.get('error') or json.dumps(payload)}"))
+            print(orange(f"could not read the firmware version (you are probably on webos 4 or lower): {msg.get('error') or json.dumps(payload)}"))
         return version
 
 ## get TV's OTA ID (like "HE_DTV_W23M_AFADATAA")
@@ -157,7 +157,7 @@ def ota_id(ws):
         payload = msg.get("payload") or {}
         ota = (payload.get("configs") or {}).get("tv.nyx.otaId")  ## a missing config comes back in "missingConfigs" instead
         if not ota:
-            print(orange(f"could not read the OTA ID: {msg.get('error') or json.dumps(payload)}"))
+            print(orange(f"could not read the OTA ID (you are probably on webos 4 or lower): {msg.get('error') or json.dumps(payload)}"))
         return ota
 
 ## returns (hardware region, country, LG Services Country)

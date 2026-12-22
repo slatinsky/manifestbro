@@ -24,7 +24,7 @@ required_files = [
 
 
 def supports(tv):
-    if version_number(tv.webos) < (5, 3):  ## voiceweb is available at webos 5.3.0 and higher
+    if version_number(tv.webos) < (5, 3):  ## voiceweb is available at webos 5.3.0 and higher (jsbro2 covers webOS 4.7-5.2)
         return None
     if tv.webos == "7.6.0" and tv.firmware and version_number(tv.firmware) >= (4, 60, 92):
         return None    ## return as unsupported, flipperbro will be used instead
