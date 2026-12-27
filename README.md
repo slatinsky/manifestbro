@@ -27,7 +27,7 @@ the bros save the day again
 
 ## known patched firmware
 
-04.56.80, 33.18.15, 33.31.90. If you are not sure if your TV is supported, just try it. Failed attempts will not break your TV. Do not update to latest firmware, your TV may be the next. The older firmware you have, the higher the chances you will be able to root it in the future.
+04.56.80, 13.50.46, 13.51.20, 33.18.15, 33.31.90. If you are not sure if your TV is supported, just try it. Failed attempts will not break your TV. Do not update to latest firmware, your TV may be the next. The older firmware you have, the higher the chances you will be able to root it in the future.
 
 After finishing the setup, enabling "Block system updates" setting in homebrew channel is highly recommended. No one knows what the new updates will bring and firmware downgrades are not that easy.
 
