@@ -138,9 +138,15 @@ def run(ctx):
         page = f"{server}/flipperbro.html?" + urllib.parse.urlencode({"base": base})
         print(f"launching the race page in {app} -> {launch_param}:{page}")
         ssap.launch(ctx.ws, app, {launch_param: page})
+
+        ## if the TV fetches from us, the connectivity back to our computer works
+        ## if it doesn't happen in 10 seconds, it is a firewall or routing problem
         if not wait_for_page(10):
             ssap.close(ctx.ws, app)
-            sys.exit(red(f"{app} did not open the race page"))
+            sys.exit(red(f"{app} did not load {page} within 10 s\n"
+                         f"the TV cannot connect back to this computer: open TCP port {ctx.local_port} in your "
+                         f"firewall, and make sure no VPN sits between the TV and this computer\n"
+                         "(or try to run this script on another computer or your phone, I recommend android + termux)"))
 
         ## stage the race on the TV: stage.sh curls all the race files from our own
         ## http server (the TV has curl cmd available)

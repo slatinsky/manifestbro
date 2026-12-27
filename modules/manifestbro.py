@@ -3,7 +3,7 @@
 ##
 ## loaded by launcher.py when it picks this method (see launcher.py's Context)
 
-import sys
+import sys, threading
 
 from lib import ssap
 from lib.console import gray, red
@@ -84,8 +84,19 @@ def run(ctx):
 
     ## relaunching a running app does not reload its page, so close it first
     ssap.close(ctx.ws, app)
+
+    ## if the TV fetches from us, the connectivity back to our computer works
+    ## if it doesn't happen in 10 seconds, it is a firewall or routing problem
+    page_loaded = threading.Event()
+    ctx.server.notify_on_get("/manifestbro.html", page_loaded.set)
     print(f"launching {app} -> {launch_param}:{page_url}")
     ssap.launch(ctx.ws, app, {launch_param: page_url})
+    if not page_loaded.wait(10):
+        sys.exit(red(f"{app} did not load {page_url} within 10 s\n"
+                     f"the TV cannot connect back to this computer: open TCP port {ctx.local_port} in your "
+                     f"firewall, and make sure no VPN sits between the TV and this computer\n"
+                     "(or try to run this script on another computer or your phone, I recommend android + termux)"))
+
     print(f"opened {page_url} on the TV via {app}. CTRL+C to exit")
 
     ## the page calls /exit when the user is done, launcher.py waits for that

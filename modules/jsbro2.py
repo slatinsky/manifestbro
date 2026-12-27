@@ -12,7 +12,7 @@
 ## how it works TL;DR?
 ## com.webos.app.acroverlay has access to luna bridge, we download a fake service package via it and let jsserver run it as root
 
-import threading, time
+import sys, threading, time
 
 from lib import ssap
 from lib.console import orange, red
@@ -89,8 +89,21 @@ def run(ctx):
     ## relaunching a running app does not reload its page, so close it first
     ssap.close(ctx.ws, app)
     ssap.close(ctx.ws, app)  ## this is not an error, we HAVE TO call this twice to make sure it is closed from the previous attempt (idk why it is more reliable this way on these old webos versions, TODO)
+
+    ## if the TV fetches from us, the connectivity back to our computer works
+    ## if it doesn't happen in 10 seconds, it is a firewall or routing problem
+    page_loaded = threading.Event()
+    ctx.server.notify_on_get("/jsbro2.html", page_loaded.set)
     print(f"launching {app} -> {launch_param}:{page_url}")
     ssap.launch(ctx.ws, app, {launch_param: page_url})
+    if not page_loaded.wait(10):
+        if version_number(ctx.tv.webos) < (4, 7):
+            sys.exit(red(f"{app} did not load {page_url} within 10 s\n"
+                         "your webOS version is older than 4.7, where this method cannot work for sure"))
+        sys.exit(red(f"{app} did not load {page_url} within 10 s\n"
+                     f"the TV cannot connect back to this computer: open TCP port {ctx.local_port} in your "
+                     f"firewall, and make sure no VPN sits between the TV and this computer\n"
+                     "(or try to run this script on another computer or your phone, I recommend android + termux)"))
 
     ## a friendly message to webos 5 users that won's see status updates on their TV
     ## webos 4 users are unaffected, because they see the status page
